@@ -185,6 +185,8 @@ never edit the generated files. `<name>.deck/` is build output: do not commit or
 ## 3. Deliver
 
 - **In Ultimate:** link the deck's `deck.json` by its absolute path, `[My deck](/abs/path/<name>.deck/deck.json)`.
+  Build and link it where it stays: the user's decks folder (or the project folder they named), never a worktree or
+  temporary checkout that is removed when the branch concludes; a link into one breaks with "File not found".
   The transcript shows it as a slide player with audio, captions (CC to hide them), slide skipping and YouTube's
   keys (Space, ←/→, F, C). It never uses an MP4, so build without `--video`.
 
