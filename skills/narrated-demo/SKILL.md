@@ -1,6 +1,6 @@
 ---
 name: narrated-demo
-description: Make a narrated slide deck, a short screen-recorded promo, or a code explainer with local Kokoro voice and captions. Use for a demo video, product walkthrough, document summary, screencast, or technical explainer; choose the format before writing or filming.
+description: Make a narrated slide deck, a screen-recorded promo or tutorial, or a code explainer with local Kokoro voice and captions. Use for a demo video, product walkthrough, document summary, screencast, or technical explainer; choose the format before writing or filming.
 license: MIT
 compatibility: macOS or Linux; Python 3.10–3.12, Kokoro, and ffmpeg with libass. Slide decks need Chrome or Chromium; shot-list recording and editing need Node.js 20+ and Playwright Chromium. See references/setup.md.
 ---
@@ -17,12 +17,8 @@ picture, and inspect the result with audio and captions before sharing. Recordin
   navigation, and zoom only where the viewer needs help seeing. Film once and edit from the take. Follow
   [screen demos](references/screen-demo.md), including how to bring your own recording.
 - **Screen recording for step-by-step instruction:** show the controls and the order a viewer needs to follow. See
-  [tutorial mode](#tutorial-mode).
+  [tutorial mode](references/screen-demo.md#tutorial-mode).
 - **Code on slides:** show a small, highlighted excerpt or diff, not a whole file. Use a language-tagged block and
   highlight the lines the voice explains. See [code and step-by-step slides](references/slides.md#diagrams-code-and-step-by-step-slides).
 
 [Setup](references/setup.md) covers the browser, ffmpeg, and the first Kokoro model download.
-
-## Tutorial mode
-
-Dedicated tutorial mode is not available yet.

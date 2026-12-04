@@ -47,7 +47,7 @@ jobs:
           python -m pip install 'torch>=2.5' --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -r skills/narrated-demo/requirements.txt
           python -m spacy download en_core_web_sm
-      - name: Test, film and edit the bundled promo
+      - name: Test, film and edit the bundled screen demos
         working-directory: skills/narrated-demo
         env:
           PYTHON: python
@@ -62,3 +62,7 @@ jobs:
           node scripts/edit.mjs examples/promo.json --out "$out"
           for file in promo.mp4 promo.clean.mp4 promo.srt promo.storyboard.png; do test -s "$out/$file"; done
           ffprobe -v error -show_entries format=duration -of csv=p=0 "$out/promo.mp4"
+          node scripts/film.mjs examples/tutorial.json --out "$out"
+          node scripts/edit.mjs examples/tutorial.json --out "$out" --storyboard
+          node scripts/edit.mjs examples/tutorial.json --out "$out"
+          for file in tutorial.mp4 tutorial.srt tutorial.storyboard.png tutorial.chapters.vtt tutorial.chapters.txt; do test -s "$out/$file"; done

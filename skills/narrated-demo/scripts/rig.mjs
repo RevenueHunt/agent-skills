@@ -21,13 +21,15 @@ export function options(args, modes, defaultOut) {
   return { out: resolve(out), mode };
 }
 
-const fields = new Set(['id', 'base', 'params', 'inject', 'storageState', 'cdp', 'frame', 'replay', 'locale', 'viewport',
+const fields = new Set(['id', 'mode', 'base', 'params', 'inject', 'storageState', 'cdp', 'frame', 'replay', 'locale', 'viewport',
   'duration', 'voiceSpeed', 'typingSpeed', 'closeZoomed', 'initialSilence', 'focus', 'pin', 'narration', 'steps']);
 
 export function readClip(file) {
   const clip = JSON.parse(readFileSync(file, 'utf8'));
   if (!clip || typeof clip !== 'object' || Array.isArray(clip)) throw new Error('shot list must be a JSON object');
   for (const key of Object.keys(clip)) if (!fields.has(key)) throw new Error(`unknown shot-list option: ${key}`);
+  if (clip.mode === undefined) clip.mode = 'promo';
+  if (!['promo', 'tutorial'].includes(clip.mode)) throw new Error('mode must be promo or tutorial');
   clip.id ??= basename(file, extname(file));
   if (typeof clip.id !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(clip.id)) throw new Error('id must be a safe filename');
   for (const key of ['base', 'params', 'storageState', 'cdp', 'frame', 'replay', 'locale']) {

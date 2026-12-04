@@ -26,7 +26,7 @@ node scripts/edit.mjs examples/promo.json --out "$OUT"
 3. **Film.** `work/<id>/takes/<time>/` keeps each take's `frames/` and `take.json` (actions, timing, element boxes, pointer,
    and diagnostics). The `latest` symlink points to the last successful take; failed takes have a `-failed` suffix.
    To edit an older take, repoint `work/<id>/latest` to `takes/<time>`.
-4. **Storyboard.** Inspect `<id>.storyboard.png`: one frame per spoken cue plus the final frame. Check that the focus
+4. **Storyboard.** Inspect `<id>.storyboard.png`: one frame per spoken cue and chapter, plus the final frame. Check that the focus
    matches the words, important controls stay visible, and the timing report has no flags. `--timing` prints just the
    report. Adjust narration, beat markers, or the requested duration instead of speeding the whole clip.
 5. **Edit.** The full render refuses flagged timing. It writes `<id>.mp4` (burned-in captions), `<id>.clean.mp4` (no
@@ -41,6 +41,7 @@ Relative file paths are relative to the shot list.
 
 | Option | Meaning |
 |---|---|
+| `mode` | `promo` by default; use `tutorial` to show every click and focus on controls. |
 | `base` | Base URL for `goto`, or a local example path such as `./index.html`. Without a base, use absolute URLs. |
 | `params` | Query string added to page URLs on the base origin: `goto` and HTTP document navigations, not asset requests. Existing query parameters are kept. |
 | `inject` | List of `{ "hosts": "<hostname regex>", "css": "file", "js": "file" }` entries; CSS and JS are individually optional. On matching documents, CSS is adopted as a stylesheet, not inserted as a node. JS runs before page scripts; use it only on pages you control and avoid adding nodes to a hydrating document. |
@@ -60,7 +61,7 @@ opening seconds of a wait before speeding it up (default 0.6). `cut` removes tha
 reserve it for known visual glitches. Changing an action or the browser setup calls for a new take.
 `{run: [command, ...args]}` runs a trusted executable from the shot-list folder (absolute paths also work), without a shell, in both takes and `--check`; it prints stdout and cuts its time from the video.
 
-**Edit steps.** `{marker}` starts a beat; `{hold}` tells the edit where to spend spare time. Holds within the same beat
+**Edit steps.** `{chapter: "Heading text"}` starts a chapter (see below). `{marker}` starts a beat; `{hold}` tells the edit where to spend spare time. Holds within the same beat
 share time in proportion to their weights in seconds; without one, the last frame holds. `{zoom, area?, scale?, ms?}`
 frames a selector or a CSS-pixel box `{x, y, width, height}`; `zoom: null` returns wide. `area` picks a normalized
 subregion `[left, top, width, height]` of a selector's box. `{title, for?, place?}` overlays a short title (`place` can be
@@ -96,6 +97,26 @@ report flags it; shorten the words or change the beat, not the overall playback 
 
 The default is `fade` if the page host changed, `click` for a click that navigates on the same host, and `cut` for
 another navigation on the same host.
+
+## Tutorial mode
+
+Set `"mode": "tutorial"` to show a path viewers can follow click by click. Try the
+[bundled tutorial](../examples/tutorial.json) with the same check, film, storyboard and edit commands as the promo.
+
+- The pointer stays visible and a ring marks each press. A navigating click always uses the `click` transition, even
+  if marked `cut` or `fade` for a promo. Cuts may still remove dead time, but never the press.
+- Loads, waits, typing, scrolling and glides use the usual faster playback. A corner badge shows the rounded speed
+  on stretches longer than about 0.4 output seconds; it doesn't flash for short ramps.
+- The camera starts and ends wide and eases toward the control each action uses, up to 1.9×. It stays at the same
+  zoom when the next control already uses that crop, or pans to the next control without zooming out first. An explicit
+  `zoom` takes over until `zoom: null` returns wide and re-enables automatic zooms.
+
+In either mode, add `{chapter: "Heading text"}` at each new section. The heading appears as a title at the chapter
+start and in the storyboard and timing report. The full edit writes `<id>.chapters.vtt` (WebVTT) and
+`<id>.chapters.txt` (YouTube timestamps) next to the MP4. The first chapter starts at `0:00`.
+
+Put one action on each line of the shot list. In the narration, name the control the viewer should use, in the same
+words as its visible label. Use one chapter per doc heading so readers can jump to the matching section.
 
 ## Bring your own recording
 

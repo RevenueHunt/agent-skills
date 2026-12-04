@@ -71,7 +71,11 @@
     document.querySelectorAll('button[data-next]').forEach(button => {
       button.addEventListener('click', () => { location.hash = button.dataset.next; });
     });
-    window.addEventListener('hashchange', showPhase);
+    const updateDelay = Number(new URLSearchParams(location.search).get('updateDelay'));
+    window.addEventListener('hashchange', () => {
+      if (location.hash === '#change' && updateDelay > 0) setTimeout(showPhase, updateDelay);
+      else showPhase();
+    });
     if (location.hash) showPhase();
   </script>
 </body>

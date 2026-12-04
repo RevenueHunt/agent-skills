@@ -8,8 +8,9 @@ import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { ffprobe, HERE, options, python, readClip } from './rig.mjs';
-import { cameraAt, FADE, filmedPart, isEditStep, lintSteps, regionFor, TRANSITIONS, VIEWPORT } from './camera.mjs';
-import { classify, fit, GAP, TAIL, timeMap } from './retime.mjs';
+import { cameraAt, FADE, outputMoves, VIEWPORT } from './camera.mjs';
+import { canon, chapterFiles, plan } from './edit-plan.mjs';
+import { classify, fit, GAP, speedBadges, TAIL, timeMap } from './retime.mjs';
 
 const FPS = 30;
 
@@ -25,11 +26,11 @@ function input() {
 }
 const { clip, out, mode } = input();
 const { id, viewport } = clip;
+const tutorial = clip.mode === 'tutorial';
 const work = join(out, 'work', id);
 // The take that latest points at, or an older take directly in work/<id>/.
 const takeDir = existsSync(join(work, 'latest')) ? realpathSync(join(work, 'latest')) : work;
 const framesFrom = relative(work, takeDir); // compose.html sits in work/<id>/
-const canon = (value) => JSON.stringify(value, (key, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v));
 const last = (list, t) => {
   // The last [t, ...] entry at or before t (the first one before any), by bisection.
   let lo = 0;
@@ -41,74 +42,6 @@ const last = (list, t) => {
   }
   return list[lo];
 };
-
-// The shot list against the take: the actions must be the ones filmed; the edit steps get their times (take seconds)
-// and boxes, the holds their footage, the changes of screen their transitions (camera.mjs), with what they cut.
-function plan(take) {
-  lintSteps(clip.steps, clip.closeZoomed);
-  const marks = take.marks && new Map(take.marks.map((mark) => [mark.index, mark]));
-  const moves = []; // camera moves, take time
-  const markers = Object.create(null);
-  const overlays = [];
-  const transitions = []; // {at: take time the new screen is ready, kind, step}
-  const cuts = [];
-  const holds = []; // {a, b, weight}: a hold's footage (none: a freeze at a)
-  let url = null; // the screen before
-  let k = 0; // the next of the take's actions
-  let at = 0;
-  let boxes = {};
-  // A take filmed before holds were the edit pass's logged them as actions: one where the shot list has a hold is
-  // that hold's footage, any other is footage held as short as a hold can be.
-  const oldHold = () => (take.actions[k]?.step.hold !== undefined ? take.actions[k++] : null);
-  for (const [index, step] of clip.steps.entries()) {
-    if (!isEditStep(step)) {
-      for (let h; (h = oldHold()); ) holds.push({ a: h.start, b: h.end, weight: 0 });
-      const action = take.actions[k++];
-      if (!action || canon(filmedPart(action.step)) !== canon(filmedPart(step))) throw new Error(`step ${index + 1} ${JSON.stringify(step)} is not the one filmed (${JSON.stringify(action?.step)}): film again`);
-      if (step.goto) moves.push({ at: action.start, region: regionFor(null, undefined, [], viewport), ms: 0 }); // a new page opens wide
-      if (step.transition && !TRANSITIONS.includes(step.transition)) throw new Error(`step ${index + 1}: transition ${step.transition} is not one of ${TRANSITIONS.join(', ')}`);
-      if (step.transition && !(action.navigated && url)) throw new Error(`step ${index + 1}: transition ${step.transition}, but the step doesn't change the screen`);
-      if (action.navigated && url) {
-        const kind = step.transition ?? (new URL(url).host !== new URL(action.url).host ? 'fade' : step.click ? 'click' : 'cut');
-        if (kind === 'click' && !step.click) throw new Error(`step ${index + 1}: a click transition needs a filmed click (this screen opens by its address): film a click, or mark it cut or fade`);
-        // A click keeps its load, faster; a cut or a fade goes from the old screen straight to the new one ready.
-        const load = (take.waits ?? []).filter(([a, b, k]) => k === 'load' && a >= action.start - 0.001 && b <= action.end + 0.001).at(-1);
-        const ready = load?.[1] ?? action.end;
-        if (kind !== 'click') cuts.push([step.click ? action.release + 0.1 : action.start, ready]);
-        transitions.push({ at: ready, kind, step: index + 1 });
-      }
-      if (action.url) url = action.url;
-      ({ end: at, boxes } = action);
-      continue;
-    }
-    const mark = marks?.get(index);
-    if (step.hold !== undefined) {
-      if (!(step.hold >= 0)) throw new Error(`step ${index + 1}: hold ${step.hold} is not a number of seconds`);
-      const h = marks ? null : oldHold();
-      if (h) at = h.end;
-      holds.push(mark ? { a: mark.t, b: mark.to, weight: step.hold } : h ? { a: h.start, b: h.end, weight: step.hold } : { a: at, b: at, weight: step.hold });
-      continue;
-    }
-    const t = mark?.t ?? at;
-    if (step.marker) markers[step.marker] = t;
-    else if (step.title) overlays.push({ kind: 'title', text: step.title, at: t, for: step.for ?? 2.8, place: step.place });
-    else if (step.card) overlays.push({ kind: 'card', text: step.card, sub: step.sub ?? '', width: step.width, at: t });
-    else if (step.zoom !== undefined) {
-      let box = step.zoom;
-      if (typeof box === 'string') {
-        box = boxes[`${step.top ? 'top:' : ''}${box}`];
-        if (!box) throw new Error(`step ${index + 1}: the take has no box for ${step.zoom} there (add it to the clip's focus and film again)`);
-        const [l, t, w, h] = step.area ?? [0, 0, 1, 1];
-        box = { x: box.x + box.width * l, y: box.y + box.height * t, width: box.width * w, height: box.height * h };
-      }
-      const pins = (clip.pin ?? []).map((selector) => boxes[selector]).filter(Boolean);
-      moves.push({ at: t, region: regionFor(box, step.scale, pins, viewport), ms: step.ms ?? 900 });
-    }
-  }
-  for (let h; (h = oldHold()); ) holds.push({ a: h.start, b: h.end, weight: 0 });
-  if (k !== take.actions.length) throw new Error(`the shot list has fewer action steps than the take: film again`);
-  return { moves, markers, overlays, transitions, cuts, holds };
-}
 
 // The beats: the intro up to the first line's marker, then one per anchored line (with the unanchored lines after it),
 // each as long as its lines plus the gap before the next line (the last: plus the tail).
@@ -139,7 +72,7 @@ function beatsOf(markers, lengths) {
 // The clock: the beats fitted (retime.mjs) and the one time map from them, with every marker in output seconds.
 function clockOf(take, edit, lengths) {
   const spec = beatsOf(edit.markers, lengths);
-  const pieces = classify(take, [...take.cuts, ...edit.cuts], edit.holds, clip.typingSpeed);
+  const pieces = classify(take, [...take.cuts, ...edit.cuts], edit.holds, clip.typingSpeed, tutorial);
   const { beats, flags } = fit(pieces, edit.holds, spec, take.length, clip.duration ?? null);
   const map = timeMap(beats);
   // A clip of whole frames: its own duration, or its beats' rounded up to a tenth (the rest a still last frame).
@@ -147,7 +80,8 @@ function clockOf(take, edit, lengths) {
   const starts = Object.create(null);
   beats.reduce((o, beat) => ((starts[beat.name] = o), o + beat.length), 0);
   const markers = Object.fromEntries(Object.entries(edit.markers).map(([name, t]) => [name, +(starts[name] ?? map.toOutput(t)).toFixed(3)]));
-  return { ...map, length, picture: map.length, beats, flags, markers };
+  const { chapters, vtt: chapterVtt, text: chapterText } = chapterFiles(edit.chapters, { toOutput: map.toOutput, length });
+  return { ...map, length, chapters, chapterVtt, chapterText, picture: map.length, beats, flags, markers };
 }
 
 // The page that draws each output frame: the take's frame cropped by the camera (Chrome scales it, sub-pixel, so a
@@ -163,6 +97,13 @@ const COMPOSE = `<!doctype html><meta charset="utf-8"><style>
   #title { position: absolute; top: 14px; padding: 12px 26px; border-radius: 999px; background: rgb(26 26 26 / 92%);
     color: #fff; font-size: 28px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; white-space: nowrap;
     box-shadow: 0 8px 28px rgb(0 0 0 / 22%); }
+  #title.chapter { box-sizing: border-box; max-width: calc(100% - 120px); text-align: center; white-space: normal; }
+  #speed { position: absolute; top: 16px; right: 18px; padding: 4px 10px; border-radius: 12px;
+    background: rgb(26 26 26 / 86%); color: #fff; font-size: 16px; font-weight: 600; }
+  #ring { position: absolute; top: 0; left: 0; box-sizing: border-box; width: 42px; height: 42px;
+    border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px #137cce; }
+  .tutorial #speed { z-index: 1; }
+  .tutorial #pointer, .tutorial #ring { z-index: 2; }
   #card { position: absolute; inset: 0; display: grid; place-content: center; gap: 18px; text-align: center;
     background: #f1f1f1; color: #303030; }
   #card.side { padding: 0 48px; }
@@ -170,12 +111,13 @@ const COMPOSE = `<!doctype html><meta charset="utf-8"><style>
   #card b { font-size: 56px; font-weight: 700; letter-spacing: -0.02em; }
   #card span { font-size: 30px; font-weight: 450; color: #616161; }
 </style>
-<div id="cam"><img></div><img id="fade">
+<body${tutorial ? ' class="tutorial"' : ''}>
+<div id="cam"><img></div><img id="fade"><div id="ring" hidden></div>
 <svg id="pointer" viewBox="0 0 22 22"><path d="M4 2.5v15.2l4-3.9 2.6 6 2.6-1.1-2.6-5.9h5.6z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
-<div id="title"></div><div id="card"><b></b><span></span></div>
+<div id="title"></div><div id="speed" hidden></div><div id="card"><b></b><span></span></div>
 <script>
   const $ = (s) => document.querySelector(s);
-  window.draw = async ({ frame, region, pointer, pressed, title, card, fade }) => {
+  window.draw = async ({ frame, region, pointer, pressed, ring, speed, title, card, fade }) => {
     const img = $('#cam img');
     if (img.getAttribute('src') !== frame) { img.src = frame; await img.decode(); }
     $('#fade').style.display = fade ? '' : 'none';
@@ -187,9 +129,17 @@ const COMPOSE = `<!doctype html><meta charset="utf-8"><style>
     $('#cam').style.transform = 'scale(' + s + ') translate(' + -region.x + 'px, ' + -region.y + 'px)';
     $('#pointer').style.display = pointer ? '' : 'none';
     if (pointer) $('#pointer').style.transform = 'translate(' + (pointer.x - 4) + 'px, ' + (pointer.y - 2) + 'px) scale(' + (pressed ? 0.85 : 1) + ')';
+    $('#ring').hidden = !ring;
+    if (ring) {
+      $('#ring').style.opacity = ring.opacity;
+      $('#ring').style.transform = 'translate(' + (ring.x - 21) + 'px, ' + (ring.y - 21) + 'px) scale(' + ring.scale + ')';
+    }
+    $('#speed').hidden = !speed;
+    if (speed) $('#speed').textContent = speed + '×';
     $('#title').style.display = title ? '' : 'none';
     if (title) {
       $('#title').textContent = title.text;
+      $('#title').classList.toggle('chapter', !!title.chapter);
       $('#title').style.opacity = title.opacity;
       $('#title').style.left = title.place === 'left' ? '40px' : '50%';
       $('#title').style.translate = title.place === 'left' ? '0' : '-50% 0';
@@ -205,29 +155,44 @@ const COMPOSE = `<!doctype html><meta charset="utf-8"><style>
 
 // What every output frame shows (time in output seconds), and a page that draws it.
 async function composer(take, { moves, overlays, transitions }, clock) {
-  const outMoves = moves.map((move) => ({ ...move, at: clock.toOutput(move.at, true) })).sort((a, b) => a.at - b.at);
+  const outMoves = outputMoves(moves, clock, viewport, tutorial);
   const placed = overlays.map((overlay) => {
     const a = clock.toOutput(overlay.at, true);
     return { ...overlay, a, b: overlay.kind === 'card' ? Infinity : Math.min(clock.length, a + overlay.for) };
   });
+  const chapterTitles = clock.chapters.map(({ a, b, text }) => ({ a, b: Math.min(b, a + 2.8), text, chapter: true }));
+  const badges = tutorial ? speedBadges(clock.segs) : [];
+  const rings = tutorial ? take.presses.filter(([, kind]) => kind === 'down').map(([t]) => ({ at: clock.toOutput(t), point: last(take.pointer, t) })) : [];
   const fades = transitions.filter((tr) => tr.kind === 'fade').map((tr) => clock.toOutput(tr.at));
   const fade = (t, a, b) => Math.max(0, Math.min(1, (t - a) / 0.35, (b - t) / 0.35));
   const stateAt = (t) => {
     const ts = clock.toTake(t);
     const region = cameraAt(outMoves, t, viewport);
     const s = viewport.width / region.w;
-    const [, px, py] = last(take.pointer, ts);
+    const pointAt = ([, px, py]) => {
+      const x = (px - region.x) * s;
+      const y = (py - region.y) * s;
+      // In a tight crop, keep the pointer in frame while it travels between controls.
+      return { x: +(tutorial ? Math.min(viewport.width - 18, Math.max(4, x)) : x).toFixed(1),
+        y: +(tutorial ? Math.min(viewport.height - 20, Math.max(2, y)) : y).toFixed(1) };
+    };
+    const ripple = rings.findLast((r) => t >= r.at && t < r.at + 0.24);
+    const age = ripple && (t - ripple.at) / 0.24;
+    const speed = badges.find(({ a, b }) => t >= a && t < b)?.speed;
     const press = take.presses.length ? last(take.presses, ts) : null;
     const pressed = press && press[0] <= ts && (press[1] === 'down' || ts - press[0] < 0.12);
-    const title = placed.find((o) => o.kind === 'title' && t >= o.a && t <= o.b);
+    const title = chapterTitles.find((o) => t >= o.a && t < o.b) ?? placed.find((o) => o.kind === 'title' && t >= o.a && t <= o.b);
     const card = placed.find((o) => o.kind === 'card' && t >= o.a);
     const fading = fades.findIndex((at) => t >= at && t < at + FADE);
     return {
       frame: join(framesFrom, last(take.frames, ts)[1]),
       region: { x: +region.x.toFixed(2), y: +region.y.toFixed(2), w: +region.w.toFixed(2) },
-      pointer: card ? null : { x: +((px - region.x) * s).toFixed(1), y: +((py - region.y) * s).toFixed(1) },
+      pointer: card && !tutorial ? null : pointAt(last(take.pointer, ts)),
+      ring: ripple && { ...pointAt(ripple.point), opacity: +(1 - age).toFixed(2), scale: +(0.6 + age).toFixed(2) },
+      speed,
       pressed,
-      title: title && { text: title.text, place: title.place, opacity: +fade(t, title.a, title.b).toFixed(3) },
+      title: title && { text: title.text, place: title.place, chapter: title.chapter,
+        opacity: +(title.chapter ? Math.min(1, (title.b - t) / 0.35) : fade(t, title.a, title.b)).toFixed(3) },
       // A card with a width covers the page left of that x (CSS px of the wide take), wherever the camera is.
       card: card && { text: card.text, sub: card.sub, right: card.width ? +((card.width - region.x) * s).toFixed(1) : null, opacity: +fade(t, card.a, Infinity).toFixed(3) },
       // A cross-fade shows the old screen's last frame over the new one, fading out.
@@ -337,6 +302,7 @@ function timingReport(timing, clock) {
     ...rows,
     timing.error ? `  !! ${timing.error}` : null,
     ...speeds.map((flag) => `  !! ${flag}`),
+    ...(clock.chapters.length ? ['chapters:', ...clock.chapters.map(({ a, label, text }) => `  ${label} ${text} (${a.toFixed(3)} s)`)] : []),
     `timing: ${flagged ? `${flagged} flagged` : 'every line fits its beat'}`].filter(Boolean).join('\n');
   return { report, flagged };
 }
@@ -362,6 +328,8 @@ async function storyboard(take, edit, clock, timing) {
   const { stateAt, draw, close } = await composer(take, edit, clock);
   const clipTime = (t) => Math.min(clock.length - 1 / FPS, t);
   const beats = timing.lines.map((line, i) => ({ t: (line.start + line.end) / 2, label: `${line.start.toFixed(1)}–${line.end.toFixed(1)} s`, text: clip.narration[i].text }));
+  for (const { a, b, label, text } of clock.chapters) beats.push({ t: a + Math.min(0.4, (b - a) / 2), label: `Chapter · ${label}`, text });
+  beats.sort((a, b) => a.t - b.t);
   beats.push({ t: clock.length, label: `${clock.length.toFixed(1)} s, the end`, text: '' });
   const tiles = [];
   for (const beat of beats) tiles.push({ ...beat, src: `data:image/jpeg;base64,${(await draw(stateAt(clipTime(beat.t)))).toString('base64')}` });
@@ -387,7 +355,7 @@ try {
   console.log(`take: ${takeDir} (filmed ${take.filmed})`);
   const recorded = take.viewport ?? VIEWPORT;
   if (recorded.width !== viewport.width || recorded.height !== viewport.height) throw new Error('viewport differs from the take: film again');
-  const edit = plan(take);
+  const edit = plan(clip, take);
   const clock = clockOf(take, edit, spoken());
   for (const tr of edit.transitions) console.log(`transition: step ${tr.step} ${tr.kind} at ${clock.toOutput(tr.at).toFixed(2)} s`);
   // The time map, for a look: output segments {o, len, s (take seconds), v (speed; 0 a held frame), cut}.
@@ -404,6 +372,10 @@ try {
   const picture = await compose(take, edit, clock);
   const composed = Date.now();
   build(picture, clock.length);
+  if (clock.chapters.length) {
+    writeFileSync(join(out, `${id}.chapters.vtt`), clock.chapterVtt);
+    writeFileSync(join(out, `${id}.chapters.txt`), clock.chapterText);
+  }
   const seconds = (ms) => (ms / 1000).toFixed(1);
   console.log(`clip: ${join(out, `${id}.mp4`)} (${ffprobe(join(out, `${id}.mp4`)).toFixed(3)} s), ${id}.clean.mp4, ${id}.srt`);
   console.log(`edit: ${clock.length.toFixed(1)} s of a ${take.length.toFixed(1)} s take; picture ${seconds(composed - started)} s, voice and build ${seconds(Date.now() - composed)} s`);

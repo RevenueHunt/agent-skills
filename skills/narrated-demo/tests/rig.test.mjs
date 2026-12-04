@@ -19,6 +19,7 @@ test('shot-list defaults and local paths are relative to the JSON file', (t) => 
   const { dir, file } = shot(t, { base: './index.html' });
   const clip = readClip(file);
   assert.equal(clip.id, 'sample');
+  assert.equal(clip.mode, 'promo');
   assert.equal(clip.base, pathToFileURL(join(dir, 'index.html')).href);
   assert.equal(clip.locale, 'en-US');
   assert.deepEqual(clip.viewport, { width: 1440, height: 900 });
@@ -49,6 +50,7 @@ test('bad shot-list options and excessive zoom fail before filming', (t) => {
   assert.throws(() => readClip(shot(t, { id: '../escape' }).file), /safe filename/);
   assert.throws(() => readClip(shot(t, { inject: [{ hosts: '(', css: 'style.css' }] }).file), /regular expression/);
   assert.throws(() => readClip(shot(t, { viewport: { width: 1441, height: 900 } }).file), /even integer/);
+  assert.throws(() => readClip(shot(t, { mode: 'other' }).file), /promo or tutorial/);
   assert.throws(() => readClip(shot(t, { unsupported: true }).file), /unknown shot-list option/);
   assert.throws(() => options(['--out', 'out', '--check', '--timing'], ['--check']), /unexpected argument/);
   assert.throws(() => lintSteps([{ zoom: '.example', scale: 2 }, { zoom: null }]), /past 1.9x/);

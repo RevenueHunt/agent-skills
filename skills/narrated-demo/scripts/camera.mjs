@@ -7,7 +7,7 @@ export const MAX_ZOOM = 1.9;
 // Steps that only the edit pass reads: they can change after the take without filming again. Every other step is an
 // action the take performed, and must stay as it was filmed. A hold is the edit pass's: the take films a short one, the
 // edit pass makes it as long as its beat needs.
-export const EDIT_KINDS = ['zoom', 'title', 'card', 'marker', 'hold'];
+export const EDIT_KINDS = ['zoom', 'title', 'card', 'marker', 'hold', 'chapter'];
 export const isEditStep = (step) => EDIT_KINDS.some((kind) => step[kind] !== undefined);
 // An action step as filmed: `transition` is the edit pass's, so changing it needs no new take.
 export const filmedPart = ({ transition, ...step }) => step;
@@ -24,6 +24,9 @@ export function lintSteps(steps, closeZoomed = false) {
   for (const [index, step] of steps.entries()) {
     if (step.run !== undefined && (!Array.isArray(step.run) || step.run.some((arg) => typeof arg !== 'string') || !step.run[0]?.trim())) {
       throw new Error(`step ${index + 1}: run needs [command, ...args] as strings`);
+    }
+    if (step.chapter !== undefined && (typeof step.chapter !== 'string' || !step.chapter.trim() || /[\r\n]/.test(step.chapter))) {
+      throw new Error(`step ${index + 1}: chapter needs a single-line heading`);
     }
     if (step.goto) [at, left] = [null, null]; // a new page is a new place, and opens wide
     if (step.zoom === undefined) continue;
@@ -78,4 +81,40 @@ export function cameraAt(moves, t, viewport = VIEWPORT) {
     region = { x: region.x + (move.region.x - region.x) * e, y: region.y + (move.region.y - region.y) * e, w: region.w + (move.region.w - region.w) * e };
   }
   return region;
+}
+
+// Use the box the pointer actually aimed at, before a click can move or remove the control.
+export function controlMove(action, before, pins, viewport) {
+  const { step } = action;
+  const selector = step.click ?? step.type ?? step.hover ?? step.scroll ?? step.scrollInside;
+  if (!selector && !step.press) return null;
+  const key = `${step.top ? 'top:' : ''}${selector}`;
+  const scroll = step.scroll || step.scrollInside;
+  const boxes = scroll ? action.boxes : before;
+  const box = scroll ? boxes[key] : action.targetBox ?? boxes[key];
+  if (!box || box.x >= viewport.width || box.y >= viewport.height || box.x + box.width <= 0 || box.y + box.height <= 0) return null;
+  const pad = 24;
+  const padded = { x: box.x - pad, y: box.y - pad, width: box.width + 2 * pad, height: box.height + 2 * pad };
+  const region = regionFor(padded, undefined, pins.map((selector) => boxes[selector]).filter(Boolean), viewport);
+  return { kind: 'control', at: scroll ? (action.scrolling?.[1] ?? action.end) : (action.glide?.[0] ?? action.start), region, ms: 360 };
+}
+
+// Filter automatic moves around explicit ones, then run both through the same camera and time map.
+export function outputMoves(moves, clock, viewport, tutorial) {
+  let manual = false;
+  const placed = [];
+  for (const move of moves) {
+    if (move.kind === 'manual') manual = !move.unlock;
+    if (move.kind === 'control') {
+      const prev = placed.at(-1)?.region ?? wide(viewport);
+      if (manual || ['x', 'y', 'w'].every((k) => Math.abs(move.region[k] - prev[k]) < 12)) continue;
+    }
+    placed.push({ ...move, at: clock.toOutput(move.at, true) });
+  }
+  placed.sort((a, b) => a.at - b.at);
+  if (tutorial && placed.at(-1)?.kind === 'control') {
+    const at = Math.max(placed.at(-1).at, clock.length - 0.7);
+    placed.push({ at, region: wide(viewport), ms: Math.max(0, (clock.length - at - 0.1) * 1000) });
+  }
+  return placed;
 }

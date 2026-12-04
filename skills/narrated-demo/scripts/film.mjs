@@ -190,6 +190,7 @@ async function film(clip, out, work, takeDir, mode, sourceDir) {
     // The pointer eases to a target in about half a second, like a hand would; the path is logged for the edit pass,
     // which draws it. The real mouse only jumps to the target as the drawn one arrives: moved along the path, it would
     // hover everything it crossed, flashing unrelated hover states in the take.
+    let targetBox;
     let glided = null; // [from, to] of the last glide
     const glide = async (locator, step) => {
       await locator.waitFor({ state: 'visible', timeout: time.find });
@@ -204,6 +205,7 @@ async function film(clip, out, work, takeDir, mode, sourceDir) {
         await sleep(100);
       }
       if (!box) throw new Error('no box to point at');
+      targetBox = box;
       const to = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       const from = now();
       for (let i = check ? 24 : 1; i <= 24; i++) {
@@ -244,12 +246,19 @@ async function film(clip, out, work, takeDir, mode, sourceDir) {
     const checkStarted = Date.now();
     let pointedAt = null;
     const marks = [];
+    let editOnlyChapters = 0;
     for (const [index, step] of clip.steps.entries()) try {
+      // Chapters don't change the take or the indices of its existing edit marks.
+      if (step.chapter !== undefined) {
+        editOnlyChapters++;
+        continue;
+      }
       const start = now();
       let release;
       let typing;
       let scrolling;
       glided = null;
+      targetBox = undefined;
       navigated = false;
       if (step.run !== undefined) {
         const [command, ...args] = step.run;
@@ -287,6 +296,7 @@ async function film(clip, out, work, takeDir, mode, sourceDir) {
         typing = [+from.toFixed(3), +now().toFixed(3)];
         await pause(BEAT);
       } else if (step.press) {
+        targetBox = await boxOf(':focus', step) ?? undefined;
         await page.keyboard.press(step.press);
         if (step.wait) await waitFor(find(step.wait, step), step.keep, 'reply');
         else await pause(BEAT);
@@ -313,7 +323,7 @@ async function film(clip, out, work, takeDir, mode, sourceDir) {
       } else if (!isEditStep(step)) {
         throw new Error(`unknown step ${JSON.stringify(step)}`);
       }
-      if (index === 0 && step.run === undefined) cuts.push([0, now()]); // a blank page and the first load
+      if (index === editOnlyChapters && step.run === undefined) cuts.push([0, now()]); // a blank page and the first load
       if (check) {
         const named = ['click', 'type', 'hover', 'scroll', 'scrollInside', 'wait', 'zoom'].filter((key) => typeof step[key] === 'string');
         const what = named.length ? (await Promise.all(named.map(async (key) => `${key} ${step[key]} -> ${['click', 'type', 'hover'].includes(key) ? pointedAt : await matched(step[key], step)}`))).join('; ') : '';
@@ -323,12 +333,12 @@ async function film(clip, out, work, takeDir, mode, sourceDir) {
       }
       if (isEditStep(step)) {
         const paused = step.hold !== undefined || step.zoom !== undefined;
-        marks.push({ index, t: +start.toFixed(3), ...(paused && { to: +now().toFixed(3) }), ...(step.marker && { marker: step.marker }) });
+        marks.push({ index: index - editOnlyChapters, t: +start.toFixed(3), ...(paused && { to: +now().toFixed(3) }), ...(step.marker && { marker: step.marker }) });
         continue;
       }
       const end = now();
       actions.push({ index, step, start: +start.toFixed(3), end: +end.toFixed(3), navigated, url: page.url(), release: release && +release.toFixed(3),
-        glide: glided ?? undefined, typing, scrolling, boxes: await snapshot() });
+        glide: glided ?? undefined, targetBox, typing, scrolling, boxes: await snapshot() });
       // The boxes are read off camera: what they took is cut, so the footage keeps the step's own rhythm.
       cuts.push([end, now()]);
     } catch (error) {

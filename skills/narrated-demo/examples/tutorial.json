@@ -1,0 +1,25 @@
+{
+  "mode": "tutorial",
+  "base": "./index.html",
+  "narration": [
+    {"anchor": "apply", "text": "Choose Apply update\nto make the change."},
+    {"anchor": "finish", "text": "Now choose Finish demo\nto see the result."},
+    {"anchor": "result", "text": "Check that the page says\nReady to share the story."}
+  ],
+  "steps": [
+    {"goto": "./index.html?updateDelay=5000", "wait": "role=button[name=\"Apply update\"]"},
+    {"chapter": "Apply the update"},
+    {"marker": "apply"},
+    {"hold": 1},
+    {"click": "role=button[name=\"Apply update\"]"},
+    {"wait": "role=button[name=\"Finish demo\"]", "keep": 0},
+    {"chapter": "Finish the demo"},
+    {"marker": "finish"},
+    {"hold": 1},
+    {"click": "role=button[name=\"Finish demo\"]", "wait": "role=button[name=\"Start again\"]"},
+    {"zoom": null, "ms": 380},
+    {"chapter": "Check the result"},
+    {"marker": "result"},
+    {"hold": 1}
+  ]
+}

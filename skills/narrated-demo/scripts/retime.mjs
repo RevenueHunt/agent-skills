@@ -4,6 +4,7 @@
 // markers (so the subtitles too).
 //
 // The footage of a beat, by what it shows:
+//   press    tutorial only: keep each click at 1×, including inside a cut;
 //   cut      stretches no one sees (the take's cuts, cut and fade transitions): gone;
 //   wait     a page loading at most LOAD_SHOWN s, a response wait about a second (replyShown), other waits 8x;
 //   typing   4x (a clip's `typingSpeed` sets another); scrolling 3x; a pointer glide 1.5x;
@@ -27,9 +28,18 @@ export const replyShown = (length) => Math.min(length, 0.8 + 0.04 * length);
 const SEAM = 0.2; // a cut shorter than this is the take reading boxes on a still screen: eased across, not a jump
 
 // The take's footage as [a, b, kind, out] pieces in source order (out: output seconds for fixed kinds, null for holds
-// and read). holds: [{a, b, weight}] from the shot list (edit.mjs's plan); cuts: every stretch cut.
-export function classify(take, cuts, holds, typingSpeed = SPEED.typing) {
+// and read). holds: [{a, b, weight}] from the shot list (edit-plan.mjs); cuts: every stretch cut.
+export function classify(take, cuts, holds, typingSpeed = SPEED.typing, tutorial = false) {
   const spans = []; // [a, b, kind, priority, rate]
+  if (tutorial) {
+    for (const [i, [a, kind]] of take.presses.entries()) {
+      if (kind !== 'down') continue;
+      const b = take.presses[i + 1]?.[0] ?? a;
+      const action = take.actions.find(({ start, end }) => a >= start && b <= end);
+      // The press wins over cuts and wait speed, but never uses footage from a following hold or step.
+      spans.push([Math.max(action?.start ?? 0, a - 0.06), Math.min(action?.end ?? b, b + 0.12), 'press', -1, 1]);
+    }
+  }
   for (const [a, b] of cuts) spans.push([a, b, 'cut', 0, Infinity]);
   for (const [i, hold] of holds.entries()) if (hold.b > hold.a) spans.push([hold.a, hold.b, `hold:${i}`, 1, null]);
   const answered = (take.replies ?? take.chat ?? []).map(([, at]) => at).sort((a, b) => a - b);
@@ -247,4 +257,20 @@ export function timeMap(beats) {
   // Output speed at t (source seconds per output second), for checks.
   const speedAt = (t, dt = 1 / 600) => (toTake(t + dt) - toTake(t - dt)) / (2 * dt);
   return { segs, length, toTake, toOutput, speedAt };
+}
+
+// One label per sustained faster stretch, not a different label on every frame of a ramp. The endpoints
+// that meet a normal-speed stretch are where the existing ramp actually crosses 1×.
+export function speedBadges(segs) {
+  const badges = [];
+  for (const { o, len, v, hl, hr, vp, vn, cut } of segs) {
+    if (v <= 1 + 1e-9) continue;
+    const a = hl && vp <= 1 ? o - hl + 2 * hl * (1 - vp) / (v - vp) : o;
+    const b = hr && vn <= 1 ? o + len - hr + 2 * hr * (v - 1) / (v - vn) : o + len;
+    const speed = v < 1.5 ? Math.max(1.1, Math.round(v * 10) / 10) : Math.round(v);
+    const last = badges.at(-1);
+    if (!cut && last?.speed === speed && Math.abs(last.b - a) < 1e-6) last.b = b;
+    else badges.push({ a, b, speed });
+  }
+  return badges.filter(({ a, b }) => b - a > 0.4);
 }
