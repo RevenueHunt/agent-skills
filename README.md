@@ -11,6 +11,8 @@ Pick the format that shows the idea best:
 - **Slides or code:** turn Markdown into slides, diagrams, highlighted code, a playable deck manifest, or an MP4.
 - **Screen promos:** film a reproducible browser shot list once. Edit the voice, camera, titles and timing without
   filming again. Get a storyboard, a subtitled MP4, a clean MP4 and SRT captions.
+- **[Screen tutorials](skills/narrated-demo/examples/tutorial.json):** show every click, zoom in on controls, and add
+  chapters viewers can jump to.
 - **Existing recordings:** build from an ffmpeg-readable video and a narration plan with measured markers.
 
 All formats use local Kokoro-82M narration, cached between builds. There is no hosted video service or TTS API key.
