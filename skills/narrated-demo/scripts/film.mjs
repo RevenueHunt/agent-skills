@@ -82,7 +82,7 @@ async function film(clip, out, work, takeDir, mode, sourceDir) {
   const save = mode === '--save-replay';
   if (save && !clip.replay) throw new Error('--save-replay needs a replay glob in the shot list');
   // A check drops glides and camera time and caps the short beats and holds.
-  const time = check ? { find: 8_000, wait: 10_000, reply: 10_000, load: 20_000 } : { find: 30_000, wait: 240_000, reply: 240_000, load: 90_000 };
+  const time = check ? { find: 8_000, wait: 10_000, reply: 45_000, load: 20_000 } : { find: 30_000, wait: 240_000, reply: 240_000, load: 90_000 };
   const pause = (ms) => sleep(check ? Math.min(ms, 300) : ms);
   const viewport = clip.viewport;
   const browser = clip.cdp ? await chromium.connectOverCDP(clip.cdp) : await chromium.launch({ args: SCALE_ARGS });
