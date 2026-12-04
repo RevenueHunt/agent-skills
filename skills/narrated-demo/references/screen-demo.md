@@ -58,6 +58,7 @@ Relative file paths are relative to the shot list.
 `{hover}`, `{scroll, block?}`, `{scrollInside}`, or `{wait, keep?}`. `wait` is a visible selector. `keep` keeps the
 opening seconds of a wait before speeding it up (default 0.6). `cut` removes that many seconds after a click release;
 reserve it for known visual glitches. Changing an action or the browser setup calls for a new take.
+`{run: [command, ...args]}` runs a trusted executable from the shot-list folder (absolute paths also work), without a shell, in both takes and `--check`; it prints stdout and cuts its time from the video.
 
 **Edit steps.** `{marker}` starts a beat; `{hold}` tells the edit where to spend spare time. Holds within the same beat
 share time in proportion to their weights in seconds; without one, the last frame holds. `{zoom, area?, scale?, ms?}`

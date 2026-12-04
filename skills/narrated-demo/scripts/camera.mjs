@@ -22,6 +22,9 @@ export function lintSteps(steps, closeZoomed = false) {
   let at = null; // where the camera is
   let left = null; // the spot it last zoomed out of
   for (const [index, step] of steps.entries()) {
+    if (step.run !== undefined && (!Array.isArray(step.run) || step.run.some((arg) => typeof arg !== 'string') || !step.run[0]?.trim())) {
+      throw new Error(`step ${index + 1}: run needs [command, ...args] as strings`);
+    }
     if (step.goto) [at, left] = [null, null]; // a new page is a new place, and opens wide
     if (step.zoom === undefined) continue;
     if (step.zoom === null) [left, at] = [at, null];

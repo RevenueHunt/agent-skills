@@ -53,4 +53,6 @@ test('bad shot-list options and excessive zoom fail before filming', (t) => {
   assert.throws(() => options(['--out', 'out', '--check', '--timing'], ['--check']), /unexpected argument/);
   assert.throws(() => lintSteps([{ zoom: '.example', scale: 2 }, { zoom: null }]), /past 1.9x/);
   assert.throws(() => lintSteps([{ zoom: '.example' }]), /ends zoomed in/);
+  assert.doesNotThrow(() => lintSteps([{ run: ['./reset', 'one argument'] }]));
+  assert.throws(() => lintSteps([{ run: ['./reset', 1] }]), /run needs/);
 });

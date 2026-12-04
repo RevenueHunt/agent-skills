@@ -2,8 +2,10 @@
 // Film a wide 2x CDP screencast and log frames, actions, element boxes, pointer, waits and edit marks in take.json.
 // Nothing is painted into the live page. edit.mjs makes the camera, titles, pointer, voice and captions from the take.
 // See references/screen-demo.md for CLI, log layout, and the shot-list format.
+import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { chromium } from 'playwright';
 import { isEditStep, lintSteps, VIEWPORT } from './camera.mjs';
 import { options, readClip, shotUrl } from './rig.mjs';
@@ -14,6 +16,7 @@ const HOLD = 250; // ms filmed for each hold step: the edit pass makes it as lon
 // emulated one alone gives 1440x900 frames), so both.
 const SCALE_ARGS = ['--force-device-scale-factor=2'];
 
+const runFile = promisify(execFile);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Apply local decorations before page scripts, without adding document nodes.
@@ -72,7 +75,7 @@ async function leaveFailure(work, page, selector) {
   console.error(`page: ${page.url()}\ncontrols (${join(work, 'failed.txt')}):\n  ${list.slice(0, 25).join('\n  ')}`);
 }
 
-async function film(clip, out, work, takeDir, mode) {
+async function film(clip, out, work, takeDir, mode, sourceDir) {
   lintSteps(clip.steps, clip.closeZoomed);
   const check = mode === '--check';
   const save = mode === '--save-replay';
@@ -248,7 +251,12 @@ async function film(clip, out, work, takeDir, mode) {
       let scrolling;
       glided = null;
       navigated = false;
-      if (step.goto) {
+      if (step.run !== undefined) {
+        const [command, ...args] = step.run;
+        const { stdout } = await runFile(resolve(sourceDir, command), args, { cwd: sourceDir });
+        process.stdout.write(stdout);
+        cuts.push([start, now()]);
+      } else if (step.goto) {
         await page.goto(shotUrl(clip.base, step.goto, clip.params), { waitUntil: 'domcontentloaded', timeout: time.load });
         await screencast(); // a navigation may swap the page's renderer
         if (step.wait) await find(step.wait, step).waitFor({ state: 'visible', timeout: time.load });
@@ -305,7 +313,7 @@ async function film(clip, out, work, takeDir, mode) {
       } else if (!isEditStep(step)) {
         throw new Error(`unknown step ${JSON.stringify(step)}`);
       }
-      if (index === 0) cuts.push([0, now()]); // a blank page and the first load
+      if (index === 0 && step.run === undefined) cuts.push([0, now()]); // a blank page and the first load
       if (check) {
         const named = ['click', 'type', 'hover', 'scroll', 'scrollInside', 'wait', 'zoom'].filter((key) => typeof step[key] === 'string');
         const what = named.length ? (await Promise.all(named.map(async (key) => `${key} ${step[key]} -> ${['click', 'type', 'hover'].includes(key) ? pointedAt : await matched(step[key], step)}`))).join('; ') : '';
@@ -435,7 +443,7 @@ try {
       takeDir = join(work, 'takes', `${stamp}-${process.pid}`);
       mkdirSync(join(takeDir, 'frames'), { recursive: true });
     }
-    await film(clip, out, work, takeDir, mode);
+    await film(clip, out, work, takeDir, mode, dirname(resolve(first)));
   } else {
     throw new Error('usage: node film.mjs <shot-list.json> --out <dir> [--check | --save-replay] | probe <url> [--out <dir>]');
   }
