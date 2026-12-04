@@ -47,8 +47,10 @@ async function controls(page, selector = '') {
           if (el.matches(interactive)) {
             const r = el.getBoundingClientRect();
             if (r.width && r.height && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth) {
-              const text = (el.getAttribute('aria-label') || el.innerText || el.value || el.getAttribute('title') || el.getAttribute('placeholder') ||
-                el.getRootNode().host?.getAttribute('aria-label') || el.getRootNode().host?.innerText || '')
+              const field = el.matches('input, textarea, select, [role=textbox], [contenteditable]');
+              const text = (el.getAttribute('aria-label') || (field ? el.labels?.[0]?.innerText : el.innerText) ||
+                el.getAttribute('name') || el.getAttribute('placeholder') || el.getAttribute('title') ||
+                el.getRootNode().host?.getAttribute('aria-label') || (!field && el.getRootNode().host?.innerText) || '')
                 .trim().replace(/\s+/g, ' ').slice(0, 70);
               out.push({ tag: el.tagName.toLowerCase(), role: el.getAttribute('role') ?? '', text, href: el.getAttribute('href') ?? '', x: Math.round(r.x), y: Math.round(r.y) });
             }
@@ -136,7 +138,11 @@ async function film(clip, out, work, takeDir, mode, sourceDir) {
       const count = await all.count().catch(() => 0);
       if (!count) return 'no match';
       const visible = await all.first().isVisible().catch(() => false);
-      const text = await all.first().evaluate((el) => (el.getAttribute('aria-label') || el.innerText || el.value || el.textContent || '').trim().replace(/\s+/g, ' ')).catch(() => '');
+      const text = await all.first().evaluate((el) => {
+        const field = el.matches('input, textarea, select, [role=textbox], [contenteditable]');
+        return (el.getAttribute('aria-label') || (field ? el.labels?.[0]?.innerText : el.innerText || el.textContent) ||
+          el.getAttribute('name') || el.getAttribute('placeholder') || el.getAttribute('title') || '').trim().replace(/\s+/g, ' ');
+      }).catch(() => '');
       return `${count} match${count > 1 ? 'es' : ''}, ${visible ? 'visible' : 'hidden'}${text ? `, "${text.slice(0, 50)}"` : ''}`;
     };
     // Every element the shot list names, with the step's top flag: their boxes are logged after each action.
