@@ -8,7 +8,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright';
 import { isEditStep, lintSteps, VIEWPORT } from './camera.mjs';
-import { options, readClip, shotUrl } from './rig.mjs';
+import { options, readClip, sameRequestBody, shotUrl } from './rig.mjs';
 
 const BEAT = 450; // ms after each action before the next step
 const HOLD = 250; // ms filmed for each hold step: the edit pass makes it as long as the beat needs
@@ -95,7 +95,7 @@ async function film(clip, out, work, takeDir, mode, sourceDir) {
     const t0 = Date.now();
     const now = () => (Date.now() - t0) / 1000;
     const replayFile = join(out, 'replays', `${clip.id}.json`);
-    const replay = clip.replay && await routeReplay(context, clip.replay, replayFile, save, check, now);
+    const replay = clip.replay && await routeReplay(context, clip.replay, clip.replayIgnore, replayFile, save, check, now);
     // Also carry parameters into HTTP document navigations made by links or forms. Keep the final URL visible to JS.
     if (clip.params && /^https?:/.test(clip.base)) {
       const origin = new URL(clip.base).origin;
@@ -239,7 +239,8 @@ async function film(clip, out, work, takeDir, mode, sourceDir) {
     // Waits for a selector; past its first `keep` seconds the wait plays faster in the edit pass.
     const waitFor = async (locator, keep = 0.6, kind = 'wait', timeout = time[kind]) => {
       const from = now();
-      await locator.waitFor({ state: 'visible', timeout });
+      const visible = locator.waitFor({ state: 'visible', timeout });
+      await (replay ? Promise.race([visible, replay.failure]) : visible);
       const to = now();
       if (to - from > keep + 0.1) waits.push([+(from + keep).toFixed(3), +to.toFixed(3), navigated ? 'load' : kind]);
     };
@@ -382,18 +383,22 @@ async function film(clip, out, work, takeDir, mode, sourceDir) {
   }
 }
 
-// Save matching responses (binary bodies too) in request order. A replay does not send those requests.
-async function routeReplay(context, glob, file, save, check, now) {
+// Save requests and responses (binary bodies too) in request order. A replay does not send those requests.
+async function routeReplay(context, glob, ignore, file, save, check, now) {
   if (!save && !existsSync(file)) return null;
-  const replay = { responses: save ? [] : JSON.parse(readFileSync(file, 'utf8')).responses, times: [], error: null };
+  let fail;
+  const failure = new Promise((_, reject) => { fail = reject; });
+  failure.catch(() => {}); // The route can fail between selector waits.
+  const replay = { responses: save ? [] : JSON.parse(readFileSync(file, 'utf8')).responses, times: [], error: null, failure };
   if (!save) console.log(`replay: ${replay.responses.length} responses from ${file}`);
   let n = 0;
   await context.route(glob, async (route) => {
     const i = n++;
     const sent = now();
     const started = Date.now();
-    const request = { method: route.request().method(), url: route.request().url() };
     try {
+      const req = route.request();
+      const request = { method: req.method(), url: req.url(), requestBody: req.postDataBuffer()?.toString('base64') ?? null };
       if (save) {
         const response = await route.fetch({ maxRedirects: 0 });
         const body = await response.body();
@@ -404,8 +409,8 @@ async function routeReplay(context, glob, file, save, check, now) {
         await route.fulfill({ status: response.status(), headers, body });
       } else {
         const saved = replay.responses[i];
-        if (!saved || saved.method !== request.method || saved.url !== request.url) {
-          throw new Error(`request ${i + 1} (${request.method} ${request.url}) does not match the saved responses; film with --save-replay again`);
+        if (!saved || saved.method !== request.method || saved.url !== request.url || !sameRequestBody(saved.requestBody, request.requestBody, ignore)) {
+          throw new Error(`request ${i + 1} (${request.method} ${request.url}) does not match the saved request; record again with --save-replay`);
         }
         await sleep(check ? 0 : saved.ms);
         await route.fulfill({ status: saved.status, headers: saved.headers, body: Buffer.from(saved.body, 'base64') });
@@ -413,6 +418,7 @@ async function routeReplay(context, glob, file, save, check, now) {
       replay.times.push([+sent.toFixed(3), +now().toFixed(3)]);
     } catch (error) {
       replay.error ??= `replay: ${error.message}`;
+      fail(new Error(replay.error));
       await route.abort().catch(() => {});
     }
   });
