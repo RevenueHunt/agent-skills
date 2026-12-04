@@ -43,7 +43,7 @@ WIDTH, HEIGHT = 1920, 1080
 SR = 24_000  # Kokoro's output rate
 LEAD, GAP_LINE, GAP_SCENE, TAIL = 0.6, 0.25, 0.7, 1.5
 # Kokoro processes that voice one deck. Two voice it about a third faster than one, also while Chrome draws; a third
-# adds little (#25133, on an M2 Max; Apple's GPU is no faster than its CPU here). Each takes about 1.4 GB.
+# adds little on an M2 Max. Each takes about 1.4 GB.
 VOICES = 2
 WARM_IDLE = 300  # seconds a --warm waits for a build before it stops
 MAX_LINE = 90  # characters in one spoken line: two caption rows of 45
@@ -380,8 +380,6 @@ SVG_DEFS = (
 def chrome() -> str:
     for candidate in (
         os.environ.get("CHROME"),
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        "/Applications/Chromium.app/Contents/MacOS/Chromium",
         shutil.which("google-chrome"),
         shutil.which("chromium"),
         shutil.which("chromium-browser"),

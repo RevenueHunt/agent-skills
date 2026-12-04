@@ -1,0 +1,6 @@
+{
+  "name": "narrated-demo",
+  "private": true,
+  "scripts": { "test": "node --test tests/*.test.mjs" },
+  "dependencies": { "playwright": "^1.61.1" }
+}

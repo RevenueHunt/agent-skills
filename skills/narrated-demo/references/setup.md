@@ -1,13 +1,10 @@
 # Setup
 
-Use Python 3.10–3.12 (Kokoro does not support 3.13 yet) and a virtual environment. Commands below assume a POSIX
-shell on macOS or Linux. Replace `SKILL_DIR` with the directory containing `SKILL.md`; do not
-assume the skill was installed in a particular agent's configuration directory.
+Commands assume a POSIX shell on macOS or Linux. Set `SKILL_DIR` to the directory containing `SKILL.md`.
 
-## System dependencies
+## Media tools
 
-Install ffmpeg/ffprobe with the `libx264` encoder and `subtitles` filter (libass), and libsndfile
-for WAV output.
+Install ffmpeg/ffprobe with `libx264`, AAC and the `subtitles` filter (libass), and libsndfile for WAV output.
 
 macOS with Homebrew:
 
@@ -20,10 +17,10 @@ Ubuntu/Debian:
 
 ```bash
 sudo apt-get update
-sudo apt-get install ffmpeg libsndfile1
+sudo apt-get install ffmpeg libsndfile1 fonts-dejavu-core
 ```
 
-Verify your ffmpeg build; distribution packages differ:
+Verify the capabilities; distribution packages differ:
 
 ```bash
 ffmpeg -hide_banner -encoders 2>/dev/null | grep -E 'libx264|aac'
@@ -31,71 +28,63 @@ ffmpeg -hide_banner -filters 2>/dev/null | grep subtitles
 ffprobe -version
 ```
 
-Both encoders and the subtitle filter must be present. Homebrew's regular `ffmpeg` may lack
-libass; `ffmpeg-full` is keg-only, so select its `bin` directory on PATH as above. Have a font available
-for subtitles; the builder requests Arial and libass uses a system fallback when it is not installed.
+Homebrew's regular `ffmpeg` may lack libass; `ffmpeg-full` is keg-only, so select its `bin` directory on PATH as
+above. Install a subtitle font; the builder requests Arial and libass uses a system fallback if it is unavailable.
 
-## Python environment
+## Python and Kokoro
+
+Use Python 3.10–3.12. Kokoro 0.9.4 does not support Python 3.13.
 
 ```bash
 SKILL_DIR=/absolute/path/to/narrated-demo
 python3 -m venv "$SKILL_DIR/.venv"
 . "$SKILL_DIR/.venv/bin/activate"
 python -m pip install -r "$SKILL_DIR/requirements.txt"
-python -m unittest discover -s "$SKILL_DIR/tests" -v
+python -m spacy download en_core_web_sm
 ```
 
-Run helpers with this environment's Python, not whichever interpreter the agent normally uses.
-A virtual environment outside the skill is equally valid; it need not be committed or distributed.
+Kokoro downloads `hexgrad/Kokoro-82M` (about 330 MB, Apache-2.0) on first use and caches it in the Hugging Face
+cache. It then synthesizes locally; no API key is required. The spaCy command preloads the English language data.
+Try a cue before starting a long recording:
 
-## Decks
+```bash
+python "$SKILL_DIR/scripts/vo_timing.py" /tmp/narration-check "$SKILL_DIR/examples/narration.json" --lengths
+```
 
-`scripts/deck.py` needs ffmpeg (any build with libx264 and aac) and Google Chrome or Chromium for
-the slide frames; it looks in the usual places, or set `CHROME=/path/to/chrome`. The first build
-downloads `hexgrad/Kokoro-82M` (about 330 MB, Apache-2.0) into `~/.cache/huggingface`. Kokoro voices
-about 20 times faster than real time on an M2 Max, so a two-minute deck builds in under half a
-minute and a re-run after an edit in a few seconds.
+The rig chooses `$PYTHON`, then `$SKILL_DIR/.venv/bin/python`, then `python3`. If you use an environment elsewhere,
+set `PYTHON` to that interpreter. On macOS, prefer a short venv path if eSpeak reports that its `phontab` is missing.
+Do not commit the environment, browser data or caches.
 
-The first deck with a ` ```mermaid ` block downloads Mermaid (pinned version, about 3.5 MB, MIT) from jsDelivr into
-`~/.cache/narrated-demo/` (or `$XDG_CACHE_HOME/narrated-demo/`) and checks it against a pinned SHA-256; Chrome then
-draws diagrams from that file, with no network. For a machine without network access, copy `mermaid-<version>.min.js`
-into that folder from one that has it. Code highlighting uses Pygments, installed by `requirements.txt`. Check the setup with the bundled example:
+## Shot-list recording and editing
+
+Install Node.js 20 or newer, then install the skill's Playwright dependency and its matching Chromium build:
+
+```bash
+cd "$SKILL_DIR"
+npm install
+npx playwright install chromium
+```
+
+On Linux, use `npx playwright install --with-deps chromium` to install Chromium's OS dependencies as well. The rig
+runs Chromium headless. See [screen demos](screen-demo.md) to run the sample. For a user-supplied recording, the
+Python builder does not need Node or Playwright.
+
+## Slide decks
+
+For slide frames, `deck.py` needs Chrome or Chromium on `PATH`, or set `CHROME` to its executable. On macOS with
+Chrome in the standard location, for example:
+
+```bash
+export CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+```
+
+The first deck with a Mermaid diagram downloads the pinned Mermaid script (about 3.5 MB, MIT) from jsDelivr into
+`~/.cache/narrated-demo/` (or `$XDG_CACHE_HOME/narrated-demo/`) and checks its SHA-256. For an offline machine, copy
+that cached `mermaid-<version>.min.js` from a machine that has it. Code highlighting uses Pygments.
+
+Build the bundled example to check the setup:
 
 ```bash
 mkdir -p /tmp/deck-check && cp "$SKILL_DIR/examples/deck.md" /tmp/deck-check/
 python "$SKILL_DIR/scripts/deck.py" /tmp/deck-check/deck.md
 ```
-
-## Screen recordings
-
-The rest of this page is for [screen demos](screen-demo.md) only.
-Requirements pin `transformers<5` (Audio8's remote code needs 4.x), but do not lock every transitive dependency or bundle platform binaries.
-
-## First voice run
-
-```bash
-python "$SKILL_DIR/scripts/audio8_tts.py" \
-  "The narration is ready." -o /absolute/path/to/output/voice-check.wav
-```
-
-The first synthesis downloads `Edge0/Audio8-TTS-Realistic-0.6b` (about 2.4 GB, Apache-2.0) from
-Hugging Face into `~/.cache/huggingface`. Downloads need network access; subsequent synthesis runs locally with cached resources.
-No TTS API key is needed. Listen to the WAV before recording a long demo.
-
-Every cue is cloned from `assets/voice-reference.wav` (the model's own default voice; its transcript
-is `VOICE_TEXT` in `scripts/audio8_tts.py`), so all cues share one voice. It runs on the Mac GPU
-(MPS, with `PYTORCH_ENABLE_MPS_FALLBACK=1` set by the script), CUDA, or CPU. Expect roughly 1.3 s of
-compute per second of speech on an M2 Max, so a 5-minute script takes about 7 minutes the first time;
-the build cache reuses cues afterwards. A cue that never reaches end-of-speech is retried with
-another seed, then fails: shorten or rephrase it. Output is 44.1 kHz mono. English is tested. The reference clip was
-generated by the Apache-2.0 model itself with no speaker prompt, so it is no real person's voice.
-
-## Browser capability
-
-No browser library is installed by `requirements.txt`. Use your agent's existing browser tools,
-a locally installed recorder, or an existing video. Playwright, agent-browser, or a browser MCP
-integration are options, not dependencies on a particular agent. Confirm video recording/export
-is actually supported; screenshots alone do not establish that capability.
-
-See [recording.md](recording.md) for the raw-video and timeline handoff. If no recording capability
-is available, explain the missing requirement instead of claiming to have recorded a demo.

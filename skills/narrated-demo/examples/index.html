@@ -57,19 +57,22 @@
   </main>
   <script>
     const phases = ['overview', 'change', 'completed'];
-    document.querySelectorAll('button[data-next]').forEach(button => {
-      button.addEventListener('click', () => {
-        const phase = button.dataset.next;
-        document.querySelectorAll('article').forEach(article => {
-          article.hidden = article.dataset.phase !== phase;
-        });
-        document.querySelectorAll('.steps li').forEach((step, index) => {
-          if (phases[index] === phase) step.setAttribute('aria-current', 'step');
-          else step.removeAttribute('aria-current');
-        });
-        document.querySelector(`article[data-phase="${phase}"] button`).focus();
+    function showPhase() {
+      const phase = phases.find(value => location.hash === `#${value}`) ?? 'overview';
+      document.querySelectorAll('article').forEach(article => {
+        article.hidden = article.dataset.phase !== phase;
       });
+      document.querySelectorAll('.steps li').forEach((step, index) => {
+        if (phases[index] === phase) step.setAttribute('aria-current', 'step');
+        else step.removeAttribute('aria-current');
+      });
+      document.querySelector(`article[data-phase="${phase}"] button`).focus();
+    }
+    document.querySelectorAll('button[data-next]').forEach(button => {
+      button.addEventListener('click', () => { location.hash = button.dataset.next; });
     });
+    window.addEventListener('hashchange', showPhase);
+    if (location.hash) showPhase();
   </script>
 </body>
 </html>

@@ -13,10 +13,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import Future
 from pathlib import Path
 
+from deck import DEFAULTS, PRONOUNCE, DeckError, spoken, voice as kokoro_voice
+
 PACING_GAPS = {"tight": 0.5, "normal": 0.9, "relaxed": 1.2}
-TTS_CACHE_VERSION = 2
+TTS_CACHE_VERSION = 3
 
 
 class CommandError(RuntimeError):
@@ -151,9 +154,13 @@ def load_plan(path: Path) -> list[dict[str, object]]:
         )
         if not valid_anchor:
             raise ValueError(f"Segment {index} anchor must be a non-negative number or marker name")
+        say = segment.get("say", text)
+        if not isinstance(say, str) or not say.strip():
+            raise ValueError(f"Segment {index} say must be non-empty text")
         normalized.append(
             {
                 "text": text,
+                "say": say,
                 "anchor": anchor.strip() if isinstance(anchor, str) else float(anchor) if anchor is not None else None,
             }
         )
@@ -261,12 +268,14 @@ def filter_path(path: Path) -> str:
     return str(path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
 
 
-def tts_cache_path(cache_dir: Path, text: str) -> Path:
+def tts_cache_path(cache_dir: Path, text: str, voice: str, speed: float) -> Path:
     digest = hashlib.sha256(
         json.dumps(
             {
                 "version": TTS_CACHE_VERSION,
                 "text": text,
+                "voice": voice,
+                "speed": speed,
             },
             ensure_ascii=False,
             sort_keys=True,
@@ -284,27 +293,28 @@ def audio_file_is_valid(path: Path) -> bool:
         return False
 
 
-def prepare_raw_narration(
-    segments: list[dict[str, object]], work: Path
-) -> tuple[list[Path], list[float]]:
-    from audio8_tts import synthesize_many
+def add_voice_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--voice", default=DEFAULTS["voice"], help="Kokoro voice (default: %(default)s)")
+    parser.add_argument("--speed", type=float, default=DEFAULTS["speed"], help="Kokoro speaking speed (default: %(default)s)")
 
+
+def prepare_raw_narration(
+    segments: list[dict[str, object]], work: Path, voice: str, speed: float
+) -> tuple[list[Path], list[float]]:
+    if not voice or not math.isfinite(speed) or speed <= 0:
+        raise ValueError("Kokoro needs a voice and a positive, finite speed")
     cache_dir = work / "tts-cache"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    # Visual line breaks must not cause the TTS model to synthesize separate utterances.
-    texts = [" ".join(str(segment["text"]).split()) for segment in segments]
-    paths = [tts_cache_path(cache_dir, text) for text in texts]
-    missing = [
-        (text, path)
-        for text, path in zip(texts, paths, strict=True)
-        if not audio_file_is_valid(path)
-    ]
-    reused = len(paths) - len(missing)
-    print(f"Narration cache: {reused} reused, {len(missing)} to generate")
+    # Visual line breaks must not split an utterance. Cache what Kokoro actually says, not the subtitle.
+    texts = [spoken(" ".join(str(segment["say"]).split()), PRONOUNCE) for segment in segments]
+    paths = [tts_cache_path(cache_dir, text, voice, speed) for text in texts]
+    missing = {path: text for text, path in zip(texts, paths, strict=True) if not audio_file_is_valid(path)}
+    print(f"Narration cache: {len(paths) - len(missing)} reused, {len(missing)} to generate", file=sys.stderr)
     if missing:
-        synthesize_many(missing)
-    durations = [probe_duration(path) for path in paths]
-    return paths, durations
+        said = {path: Future() for path in missing}
+        kokoro_voice(missing, {"voice": voice, "speed": speed}, said)
+        for future in said.values():
+            future.result()
+    return paths, [probe_duration(path) for path in paths]
 
 
 def prepare_audio(
@@ -315,7 +325,9 @@ def prepare_audio(
     audio: list[Path] = []
     durations: list[float] = []
     for index, path in enumerate(raw_audio, 1):
-        converted = ready_dir / f"{path.stem}-{audio_speed:.8f}.wav"
+        # The source may have been replaced at the same path (e.g. regenerated after corruption).
+        source = hashlib.sha256(path.read_bytes()).hexdigest()[:24]
+        converted = ready_dir / f"{source}-{audio_speed:.8f}.wav"
         if not audio_file_is_valid(converted):
             command = ["ffmpeg", "-loglevel", "error", "-y", "-i", str(path)]
             if audio_speed > 1.000001:
@@ -417,6 +429,7 @@ def main() -> int:
     parser.add_argument("--qa-offset", type=float, default=0.8)
     parser.add_argument("--also-mkv", action="store_true", help="Also create an MKV with soft subtitles")
     parser.add_argument("--work-dir", type=Path, help="Persistent directory for narration/build cache")
+    add_voice_arguments(parser)
     args = parser.parse_args()
 
     for executable in ("ffmpeg", "ffprobe"):
@@ -444,7 +457,7 @@ def main() -> int:
 
     try:
         raw_duration = probe_duration(args.raw)
-        raw_audio, raw_durations = prepare_raw_narration(segments, work)
+        raw_audio, raw_durations = prepare_raw_narration(segments, work, args.voice, args.speed)
         gap = PACING_GAPS[args.pacing]
 
         if requested_duration is None:
@@ -697,6 +710,6 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (CommandError, RuntimeError, ValueError, json.JSONDecodeError) as error:
+    except (CommandError, DeckError, RuntimeError, ValueError, json.JSONDecodeError) as error:
         print(f"error: {error}", file=sys.stderr)
         raise SystemExit(1)

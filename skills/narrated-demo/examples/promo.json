@@ -1,0 +1,22 @@
+{
+  "base": "./index.html",
+  "narration": [
+    {"anchor": "start", "text": "Start with a clear view of the project."},
+    {"anchor": "update", "text": "Apply the update,\nthen check what changed."},
+    {"anchor": "result", "text": "Finish with a result ready to share."}
+  ],
+  "steps": [
+    {"goto": "./index.html", "wait": "role=button[name=\"Apply update\"]"},
+    {"marker": "start"},
+    {"title": "A three-step walkthrough", "for": 2.3},
+    {"hold": 1},
+    {"click": "role=button[name=\"Apply update\"]", "wait": "role=button[name=\"Finish demo\"]", "transition": "click"},
+    {"marker": "update"},
+    {"zoom": "article[data-phase=change] .detail", "scale": 1.25, "ms": 600},
+    {"hold": 1},
+    {"zoom": null, "ms": 600},
+    {"click": "role=button[name=\"Finish demo\"]", "wait": "role=button[name=\"Start again\"]", "transition": "click"},
+    {"marker": "result"},
+    {"hold": 1}
+  ]
+}

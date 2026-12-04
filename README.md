@@ -5,26 +5,29 @@ no required agent SDK, plugin, or MCP server.
 
 ## Narrated demos
 
-[`narrated-demo`](skills/narrated-demo/SKILL.md) turns a browser recording and a short narration
-plan into a shareable video:
+[`narrated-demo`](skills/narrated-demo/SKILL.md) makes narrated slide decks, code explainers and short screen promos.
+Pick the format that shows the idea best:
 
-- Local Kokoro-82M voiceover, cached between builds.
-- Narration anchored to observed screen transitions, with measured timing for each authored cue.
-- Natural subtitle boundaries, at most two lines, and duration/reading-speed validation.
-- H.264/AAC MP4 with burned-in subtitles, plus SRT and optional soft-subtitle MKV.
-- Local video delivery and playback in VLC, not Sideshow video uploads.
-- Natural-speed narration by default, media validation, and visual QA frames.
+- **Slides or code:** turn Markdown into slides, diagrams, highlighted code, a playable deck manifest, or an MP4.
+- **Screen promos:** film a reproducible browser shot list once. Edit the voice, camera, titles and timing without
+  filming again. Get a storyboard, a subtitled MP4, a clean MP4 and SRT captions.
+- **Existing recordings:** build from an ffmpeg-readable video and a narration plan with measured markers.
 
-Use it for feature walkthroughs, bug explanations, and before/after demos. It is a workflow for
-an agent, not a hosted video service or a one-command recorder for arbitrary websites.
-
-[Download a 31.8-second synthetic example](https://github.com/RevenueHunt/agent-skills/releases/download/v0.1.0/narrated-demo.mp4).
+All formats use local Kokoro-82M narration, cached between builds. There is no hosted video service or TTS API key.
 
 ## Use with your agent
 
 The skill follows the [Agent Skills format](https://agentskills.io/specification). Use it with
 Claude Code, Codex, Pi, or another coding agent that can read files and run commands. Native skill
 discovery varies by agent; the workflow does not depend on native discovery or any named tool API.
+
+Install with the Skills CLI:
+
+```bash
+npx skills add RevenueHunt/agent-skills --skill narrated-demo
+```
+
+Or clone and symlink the skill:
 
 ```bash
 git clone https://github.com/RevenueHunt/agent-skills.git
@@ -47,22 +50,16 @@ Alternatively, keep the checkout anywhere and give your agent this prompt:
 > narrated walkthrough of [local URL and journey]. Save the result to [output directory].
 > Use disposable test data and do not publish the video.
 
-The agent needs shell/file access and a way to capture the browser, such as Playwright,
-agent-browser, a browser MCP tool with recording support, or a recording supplied by you.
-A screenshot-only browser tool is not sufficient for a continuous recording. The media builder
-accepts any recording ffmpeg can decode; no particular browser integration is required.
-
 ## Setup and first demo
 
-1. Follow [setup](skills/narrated-demo/references/setup.md) for Python and system dependencies.
-2. Try the [synthetic example](skills/narrated-demo/examples/README.md); it has no accounts,
-   customer data, external assets, or production actions.
-3. Inspect the generated contact sheet and play the final MP4 before sharing it.
+1. Follow [setup](skills/narrated-demo/references/setup.md). Use Python 3.10–3.12 and ffmpeg/ffprobe with libass.
+   Shot-list screen demos also need Node.js 20+ and Playwright Chromium. Slides need a Chrome or Chromium executable.
+2. Try the [synthetic promo](skills/narrated-demo/examples/README.md) or the
+   [example deck](skills/narrated-demo/examples/deck.md). Neither needs accounts or customer data.
+3. Inspect the storyboard or contact sheet and play the result with audio and captions before sharing it.
 
-Python 3.10–3.13 is required by the current Kokoro dependency. Setup instructions target macOS
-and Linux; Windows is not currently validated. Agent-agnostic does not mean dependency-free.
-Kokoro downloads model/language resources on first use, then synthesizes locally. No paid TTS
-API or API key is required. Your coding agent's own data handling still applies.
+Setup targets macOS and Linux. Kokoro downloads model and language resources on first use, then synthesizes locally.
+Your coding agent's own data handling still applies.
 
 ## Tests
 
@@ -70,19 +67,20 @@ From the repository root:
 
 ```bash
 python3 -m unittest discover -s skills/narrated-demo/tests -v
+node --test skills/narrated-demo/tests/*.test.mjs
 ```
 
 Pure unit tests need only Python. Media tests additionally require ffmpeg/ffprobe with libx264,
 AAC, and libass subtitle support. They use generated audio rather than downloading a TTS model;
-they validate the media pipeline, not voice quality. CI runs both on Linux.
+they validate the media pipeline, not voice quality. CI runs these tests and films and renders the promo on Linux.
 
 ## Safety and limitations
 
 - Record isolated test state. Do not include credentials, browser profiles, customer information,
   or private URLs in public examples or artifacts.
 - Recording, installing a skill, and publishing a video are separate permissions.
-- Markers control the earliest narration start; they do not pause the video between phases.
-  Leave sufficient screen time, and verify alignment after rendering.
+- For existing recordings, markers are earliest narration starts; they do not pause the picture between phases.
+  Leave sufficient screen time and verify alignment after rendering.
 - The skill documents a portable workflow; it does not claim end-to-end certification in every
   agent or browser integration.
 

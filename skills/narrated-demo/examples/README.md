@@ -2,9 +2,24 @@
 
 A small, self-contained practice page: no external assets, authentication, customer data, or
 production mutations. Its three states match `narration.json`. It is an illustration, not a
-RevenueHunt product UI or a test of application behavior.
+product UI or a test of real application behavior.
 
-## Record
+## Try the shot-list rig
+
+After [setup](../references/setup.md), run from the skill directory:
+
+```bash
+OUT=/tmp/narrated-demo-sample
+node scripts/film.mjs examples/promo.json --out "$OUT" --check
+node scripts/film.mjs examples/promo.json --out "$OUT"
+node scripts/edit.mjs examples/promo.json --out "$OUT" --storyboard
+node scripts/edit.mjs examples/promo.json --out "$OUT"
+```
+
+Inspect `promo.storyboard.png` and play `promo.mp4`. This uses the local HTML file directly. See
+[screen demos](../references/screen-demo.md) for camera, narration and shot-list options.
+
+## Use another recorder
 
 After [setup](../references/setup.md), ask your coding agent:
 
@@ -30,7 +45,7 @@ Follow [recording.md](../references/recording.md) to produce:
 
 Do not copy nominal ten-second intervals into the timeline as though they were measured.
 
-## Build
+## Build from that recording
 
 With the setup environment activated:
 

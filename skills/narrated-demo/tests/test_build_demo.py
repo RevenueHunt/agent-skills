@@ -1,17 +1,14 @@
 from __future__ import annotations
 
-import importlib.util
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 
-MODULE_PATH = Path(__file__).resolve().parent.parent / "scripts" / "build_demo.py"
-SPEC = importlib.util.spec_from_file_location("narrated_demo_build", MODULE_PATH)
-assert SPEC and SPEC.loader
-build_demo = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(build_demo)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import build_demo
 
 
 class NarratedDemoBuildTests(unittest.TestCase):
