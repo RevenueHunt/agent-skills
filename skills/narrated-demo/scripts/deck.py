@@ -397,7 +397,7 @@ CHROME_TIMEOUT = 60
 
 def run_chrome(browser: str, args: list[str], **options) -> subprocess.CompletedProcess:
     """Headless Chrome on a fresh profile. Now and then it exits with status 2 and the same run then works (seen on
-    macOS in #21532, about one run in ten), so a failed run is retried once before the build stops."""
+    about one in ten runs on macOS), so a failed run is retried once before the build stops."""
     for attempt in (1, 2):
         with tempfile.TemporaryDirectory() as profile:
             try:
@@ -803,7 +803,7 @@ def assemble(out: Path, base: Path, meta: dict, scenes: list[dict], manifest: di
 
     cache = out / ".cache"
     # Kokoro loads (about 5 s, unless a --warm loaded it already) and speaks while Chrome draws the slides. Chrome slows
-    # it down: two at a time keep ahead of the voice and cost it least (#23605), six draw fastest with nothing to voice.
+    # it down: two at a time keep ahead of the voice and slow it down least; six draw fastest with nothing to voice.
     audio, missing = unvoiced(scenes, meta, cache)
     said = {path: Future() for path in missing}
     if missing:

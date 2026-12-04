@@ -183,7 +183,7 @@ class DeckTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg required")
     def test_a_failed_slide_stops_the_build_while_the_voice_still_loads(self) -> None:
-        # Review of #23605: the build waited for each line's voice before looking at its slide.
+        # The build used to wait for each line's voice before looking at its slide.
         loaded = threading.Event()
         try:
             published = self.build_stubbed("## One\n\n> First.\n", voice_loads_until=loaded, slide_fails=True)
@@ -259,7 +259,7 @@ class DeckTests(unittest.TestCase):
                 self.assertEqual(process.wait(5), 0)  # the build closed them
 
     def test_a_silent_connection_does_not_keep_the_warm_up_from_the_build(self) -> None:
-        # Review of #25133: the warm-up waited forever on a client that connected and said nothing.
+        # The warm-up used to wait forever on a client that connected and said nothing.
         with self.fake_voices() as (started, tmp):
             warming = threading.Thread(target=deck.warm)
             warming.start()
