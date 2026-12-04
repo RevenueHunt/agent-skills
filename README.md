@@ -70,8 +70,8 @@ python3 -m unittest discover -s skills/narrated-demo/tests -v
 node --test skills/narrated-demo/tests/*.test.mjs
 ```
 
-Pure unit tests need only Python. Media tests additionally require ffmpeg/ffprobe with libx264,
-AAC, and libass subtitle support. They use generated audio rather than downloading a TTS model;
+The Python suite uses Markdown, Pygments, SoundFile, and NumPy. Media tests also require ffmpeg/ffprobe with
+libx264, AAC, and libass subtitle support. They use generated audio rather than downloading a TTS model;
 they validate the media pipeline, not voice quality. CI runs these tests and films and renders the promo on Linux.
 
 ## Safety and limitations
