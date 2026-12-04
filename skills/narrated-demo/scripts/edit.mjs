@@ -3,7 +3,7 @@
 // The picture goes to build_demo.py at natural speed for the voice mix and subtitles.
 // See references/screen-demo.md for CLI and the shot-list format.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
@@ -375,6 +375,9 @@ try {
   if (clock.chapters.length) {
     writeFileSync(join(out, `${id}.chapters.vtt`), clock.chapterVtt);
     writeFileSync(join(out, `${id}.chapters.txt`), clock.chapterText);
+  } else {
+    rmSync(join(out, `${id}.chapters.vtt`), { force: true });
+    rmSync(join(out, `${id}.chapters.txt`), { force: true });
   }
   const seconds = (ms) => (ms / 1000).toFixed(1);
   console.log(`clip: ${join(out, `${id}.mp4`)} (${ffprobe(join(out, `${id}.mp4`)).toFixed(3)} s), ${id}.clean.mp4, ${id}.srt`);
