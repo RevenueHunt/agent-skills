@@ -20,7 +20,9 @@ node scripts/edit.mjs examples/promo.json --out "$OUT"
 1. **Write a shot list.** Pick the finished state first. Script a few short beats, each tied to what the viewer sees.
    Use stable Playwright selectors and assert visible results with `wait`. To discover controls, run
    `node scripts/film.mjs probe <url> --out "$OUT"`. It saves a screenshot and lists visible controls, including those
-   in frames and open shadow roots, in `work/probe/`. Probe opens the URL in a fresh browser.
+   in frames and open shadow roots, in `work/probe/`. Probe opens the URL in a fresh browser; add
+   `--shot-list <path>` to open it as a take would (its `cdp`, `storageState`, `inject`, `locale`, `viewport` and
+   `params`; a path then resolves against its `base`).
 2. **Check.** `--check` runs the actions without keeping footage and reports what each selector matched. On failure,
    inspect `work/<id>/failed.png` and `failed.txt`; the control list prioritizes words from the failing selector.
 3. **Film.** `work/<id>/takes/<time>/` keeps each take's `frames/` and `take.json` (actions, timing, element boxes, pointer,

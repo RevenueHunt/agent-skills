@@ -19,12 +19,13 @@ const SCALE_ARGS = ['--force-device-scale-factor=2'];
 const runFile = promisify(execFile);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Apply local decorations before page scripts, without adding document nodes.
+// Apply local decorations before page scripts, without adding document nodes. Top-level documents only: an embedded
+// frame on a matching host keeps its own look.
 async function inject(context, rules) {
   for (const { hosts, css, js } of rules ?? []) {
     const style = css ? `const sheet = new CSSStyleSheet(); sheet.replaceSync(${JSON.stringify(readFileSync(css, 'utf8'))});
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];` : '';
-    await context.addInitScript(`(() => { if (!(new RegExp(${JSON.stringify(hosts)})).test(location.hostname)) return;
+    await context.addInitScript(`(() => { if (window !== window.top || !(new RegExp(${JSON.stringify(hosts)})).test(location.hostname)) return;
       ${style}
 ${js ? readFileSync(js, 'utf8') : ''}
 })();`);
@@ -418,12 +419,17 @@ async function routeReplay(context, glob, file, save, check, now) {
   return replay;
 }
 
-async function probe(target, work) {
-  const url = new URL(target);
+// With a shot list, the page opens as a take would see it: its browser (cdp), saved login, decorations, locale, viewport
+// and params; a path resolves against its base.
+async function probe(target, work, clip) {
+  const url = new URL(clip ? shotUrl(clip.base, target, clip.params) : target);
   mkdirSync(work, { recursive: true });
-  const browser = await chromium.launch();
+  const browser = clip?.cdp ? await chromium.connectOverCDP(clip.cdp) : await chromium.launch();
   try {
-    const page = await browser.newPage({ viewport: VIEWPORT, locale: 'en-US' });
+    const storageState = clip?.storageState ?? (clip?.cdp ? await browser.contexts()[0]?.storageState({ indexedDB: true }) : undefined);
+    const context = await browser.newContext({ viewport: clip?.viewport ?? VIEWPORT, locale: clip?.locale ?? 'en-US', storageState });
+    await inject(context, clip?.inject);
+    const page = await context.newPage();
     await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 60_000 });
     await sleep(1000);
     const slug = `${url.hostname}${url.pathname}`.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(-80) || 'page';
@@ -440,9 +446,12 @@ let takeDir;
 try {
   const [first, ...args] = process.argv.slice(2);
   if (first === 'probe' && args[0] && !args[0].startsWith('--')) {
-    const [url, ...flags] = args;
-    const { out } = options(flags, [], 'outputs');
-    await probe(url, join(out, 'work', 'probe'));
+    const [url, ...rest] = args;
+    const at = rest.indexOf('--shot-list');
+    const list = at >= 0 ? rest.splice(at, 2)[1] : undefined;
+    if (at >= 0 && !list) throw new Error('--shot-list needs a path');
+    const { out } = options(rest, [], 'outputs');
+    await probe(url, join(out, 'work', 'probe'), list && readClip(list));
   } else if (first && !first.startsWith('--') && first !== 'probe') {
     const { out, mode } = options(args, ['--check', '--save-replay']);
     const clip = readClip(first);
@@ -455,7 +464,7 @@ try {
     }
     await film(clip, out, work, takeDir, mode, dirname(resolve(first)));
   } else {
-    throw new Error('usage: node film.mjs <shot-list.json> --out <dir> [--check | --save-replay] | probe <url> [--out <dir>]');
+    throw new Error('usage: node film.mjs <shot-list.json> --out <dir> [--check | --save-replay] | probe <url> [--shot-list <path>] [--out <dir>]');
   }
 } catch (error) {
   if (takeDir && existsSync(takeDir)) renameSync(takeDir, `${takeDir}-failed`);
